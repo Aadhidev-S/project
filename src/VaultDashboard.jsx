@@ -9,13 +9,10 @@ import {
   Youtube,
 } from 'lucide-react';
 
-function buildTargetUrl(rawInput, useLite = false) {
+function buildTargetUrl(rawInput) {
   const raw = rawInput.trim();
-  const defaultHome = useLite
-    ? 'https://html.duckduckgo.com/html/?kl=us-en'
-    : 'https://duckduckgo.com/?kl=us-en';
+  if (!raw) return 'https://duckduckgo.com/?kl=us-en';
 
-  if (!raw) return defaultHome;
   if (/^https?:\/\//i.test(raw) || (raw.includes('.') && !raw.includes(' '))) {
     const fullUrl = raw.startsWith('http') ? raw : `https://${raw}`;
     try {
@@ -29,9 +26,7 @@ function buildTargetUrl(rawInput, useLite = false) {
     }
   }
 
-  return useLite
-    ? `https://html.duckduckgo.com/html/?q=${encodeURIComponent(raw)}&kl=us-en`
-    : `https://duckduckgo.com/?q=${encodeURIComponent(raw)}&kl=us-en`;
+  return `https://duckduckgo.com/?q=${encodeURIComponent(raw)}&kl=us-en`;
 }
 
 function waitForSwActivation(reg) {
@@ -60,30 +55,21 @@ export default function VaultDashboard({ onQuickSwitch }) {
   // Browser state
   const iframeRef = useRef(null);
   const [navInput, setNavInput] = useState('');
-  const [proxyMode, setProxyMode] = useState('init'); // 'init' | 'uv' | 'fallback'
+  const [proxyReady, setProxyReady] = useState(false);
   const [proxyError, setProxyError] = useState('');
   const [frameSrc, setFrameSrc] = useState('');
 
-  // Initialize Ultraviolet (or fallback if SharedWorker is unsupported)
   useEffect(() => {
-    if (activeApp !== 'browser' || proxyMode !== 'init') return;
+    if (activeApp !== 'browser' || proxyReady) return;
     let cancelled = false;
 
     async function initProxy() {
-      // Fallback for older Android Chrome / WebView without SharedWorker
-      if (typeof SharedWorker === 'undefined') {
-        if (cancelled) return;
-        setProxyMode('fallback');
-        setFrameSrc('/proxy-home');
-        return;
-      }
-
       try {
         if (!('serviceWorker' in navigator)) {
           throw new Error('Service workers require HTTPS.');
         }
-        if (!window.BareMux || !window.__uv$config) {
-          throw new Error('Proxy scripts failed to load. Hard-refresh the page.');
+        if (!window.__uv$config) {
+          throw new Error('Proxy config failed to load. Refresh the page.');
         }
 
         const reg = await navigator.serviceWorker.register('/sw.js', {
@@ -91,28 +77,14 @@ export default function VaultDashboard({ onQuickSwitch }) {
         });
         await waitForSwActivation(reg);
 
-        const wispUrl =
-          (window.location.protocol === 'https:' ? 'wss://' : 'ws://') +
-          window.location.host +
-          '/wisp/';
-
-        const connection = new window.BareMux.BareMuxConnection('/baremux/worker.js');
-        if ((await connection.getTransport()) !== '/libcurl/index.mjs') {
-          await connection.setTransport('/libcurl/index.mjs', [{ websocket: wispUrl }]);
-        }
-
         if (cancelled) return;
-        setProxyMode('uv');
+        setProxyReady(true);
         const startUrl =
           window.__uv$config.prefix +
           window.__uv$config.encodeUrl('https://duckduckgo.com/?kl=us-en');
         setFrameSrc(startUrl);
       } catch (err) {
-        // If UV fails for any reason, drop cleanly to fallback instead of erroring
-        if (!cancelled) {
-          setProxyMode('fallback');
-          setFrameSrc('/proxy-home');
-        }
+        if (!cancelled) setProxyError(err?.message || 'Failed to start browser.');
       }
     }
 
@@ -120,7 +92,7 @@ export default function VaultDashboard({ onQuickSwitch }) {
     return () => {
       cancelled = true;
     };
-  }, [activeApp, proxyMode]);
+  }, [activeApp, proxyReady]);
 
   async function runYtSearch(queryText, filterType = ytFilter) {
     if (!queryText.trim()) return;
@@ -151,16 +123,10 @@ export default function VaultDashboard({ onQuickSwitch }) {
 
   function handleBrowserGo(e) {
     e.preventDefault();
-    if (proxyMode === 'fallback') {
-      const target = buildTargetUrl(navInput, true);
-      setFrameSrc('/proxy?url=' + encodeURIComponent(target));
-      return;
-    }
-    if (proxyMode === 'uv' && window.__uv$config) {
-      const target = buildTargetUrl(navInput, false);
-      const encoded = window.__uv$config.prefix + window.__uv$config.encodeUrl(target);
-      setFrameSrc(encoded);
-    }
+    if (!proxyReady || !window.__uv$config) return;
+    const target = buildTargetUrl(navInput);
+    const encoded = window.__uv$config.prefix + window.__uv$config.encodeUrl(target);
+    setFrameSrc(encoded);
   }
 
   function handleNavHistory(action) {
@@ -294,7 +260,7 @@ export default function VaultDashboard({ onQuickSwitch }) {
         </main>
       )}
 
-      {/* Mobile-First Browser (Ultraviolet + Automatic Fallback) */}
+      {/* Ultraviolet v2 Mobile Browser */}
       {activeApp === 'browser' && (
         <main style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={styles.browserNav}>
@@ -323,7 +289,7 @@ export default function VaultDashboard({ onQuickSwitch }) {
           <div style={{ flex: 1, background: '#0a0a0a', position: 'relative', overflow: 'hidden' }}>
             {proxyError ? (
               <div style={styles.statusMsg}>{proxyError}</div>
-            ) : proxyMode === 'init' ? (
+            ) : !proxyReady ? (
               <div style={styles.statusMsg}>Starting private browser...</div>
             ) : (
               <iframe
