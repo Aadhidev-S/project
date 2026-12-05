@@ -18,15 +18,18 @@ export default async function handler(req, res) {
   if (!filePath) return res.status(400).send('Invalid file path');
 
   try {
-    const { data, error } = await supabase.storage.from('documents').download(filePath);
-    if (error || !data) return res.status(404).send('Document not found');
+    const { data, error } = await supabase.storage
+      .from('documents')
+      .createSignedUrl(filePath, 300);
 
-    const buffer = Buffer.from(await data.arrayBuffer());
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    res.status(200).send(buffer);
+    if (error || !data?.signedUrl) {
+      console.error('Signed URL error:', error);
+      return res.status(404).send('Document not found');
+    }
+
+    res.redirect(302, data.signedUrl);
   } catch (err) {
-    console.error('Doc stream error:', err);
+    console.error('Doc redirect error:', err);
     res.status(500).send('Failed to load document');
   }
 }
