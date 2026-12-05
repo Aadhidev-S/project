@@ -1,18 +1,14 @@
 {
   "name": "doc-viewer",
   "private": true,
-  "version": "1.4.2",
+  "version": "1.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "start": "node server.js"
+    "build": "vite build"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
-    "@titaniumnetwork-dev/ultraviolet": "^2.0.0",
-    "@tomphttp/bare-server-node": "^2.0.2",
-    "express": "^4.21.1",
     "lucide-react": "^0.454.0",
     "pdfjs-dist": "^4.7.76",
     "react": "^18.3.1",
