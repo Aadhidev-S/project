@@ -31,18 +31,39 @@ export default async function handler(req, res) {
         path: folderPath ? `${folderPath}/${item.name}` : item.name,
       }));
 
-    const files = data
-      .filter((item) => item.id && item.name.toLowerCase().endsWith('.pdf'))
-      .map((item) => {
-        const fullPath = folderPath ? `${folderPath}/${item.name}` : item.name;
-        return {
-          name: item.name,
-          path: fullPath,
-          size: item.metadata?.size || 0,
-          updatedAt: item.updated_at ? new Date(item.updated_at).toLocaleDateString() : '',
-          url: `/api/docs/file?path=${encodeURIComponent(fullPath)}`,
-        };
-      });
+    const pdfItems = data.filter(
+      (item) => item.id && item.name.toLowerCase().endsWith('.pdf')
+    );
+
+    const filePaths = pdfItems.map((item) =>
+      folderPath ? `${folderPath}/${item.name}` : item.name
+    );
+
+    let signedUrlMap = {};
+    if (filePaths.length > 0) {
+      const { data: signedData } = await supabase.storage
+        .from('documents')
+        .createSignedUrls(filePaths, 3600);
+
+      if (signedData) {
+        for (const entry of signedData) {
+          if (entry.path && entry.signedUrl) {
+            signedUrlMap[entry.path] = entry.signedUrl;
+          }
+        }
+      }
+    }
+
+    const files = pdfItems.map((item) => {
+      const fullPath = folderPath ? `${folderPath}/${item.name}` : item.name;
+      return {
+        name: item.name,
+        path: fullPath,
+        size: item.metadata?.size || 0,
+        updatedAt: item.updated_at ? new Date(item.updated_at).toLocaleDateString() : '',
+        url: signedUrlMap[fullPath] || `/api/docs/file?path=${encodeURIComponent(fullPath)}`,
+      };
+    });
 
     res.status(200).json({ folders, files });
   } catch (err) {
